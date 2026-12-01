@@ -26,6 +26,13 @@ final class ResponseSchema
      */
     public static function success(bool $page = false, mixed $data = null): OA\Schema
     {
+        if (
+            is_array($data) &&
+            !empty($data) &&
+            (!isset($data['property']) || !isset($data['type']))
+        ) {
+            throw new \RuntimeException('缺少属性或类型');
+        }
         $swagger = new Swagger();
         $code ??= $swagger->configure('processor.response.code.success', self::SUCCESS_CODE);
         $properties = [
@@ -37,19 +44,32 @@ final class ResponseSchema
                 property: 'data',
                 type: 'object',
                 properties: [
-                    new OA\Property(property: 'items', type: 'array', items: new OA\Items(type: 'object')),
+                    new OA\Property(
+                        property: $data['property'] ?? 'items',
+                        type: $data['type'] ?? 'array',
+                        items: new OA\Items(type: 'object', properties: self::buildProperty($data['properties'] ?? [], [])),
+                    ),
                     new OA\Property(property: 'total', type: 'integer', example: 0),
                 ],
             );
         } else {
             if ($data !== null && is_array($data) && $data !== []) {
-                $properties[] = new OA\Property(
-                    property: 'data',
-                    type: 'object',
-                    properties: self::buildProperty($data, []),
-                );
+                if ($data['type'] === 'array') {
+                    $properties[] = new OA\Property(
+                        property: $data['property'],
+                        type: $data['type'],
+                        items: new OA\Items(type: 'object', properties: self::buildProperty($data['properties'] ?? [], [])),
+                    );
+                }
+                if ($data['type'] === 'object') {
+                    $properties[] = new OA\Property(
+                        property: $data['property'],
+                        type: $data['type'],
+                        properties: self::buildProperty($data['properties'] ?? [], []),
+                    );
+                }
             } else {
-                $properties[] = new OA\Property(property: 'data', type: 'object');
+                $properties[] = new OA\Property(property: 'data', type: 'string', example: $data, description: '数据');
             }
         }
         return new OA\Schema(
@@ -79,13 +99,16 @@ final class ResponseSchema
      */
     private static function buildProperty(array $data, array $schema)
     {
+        if (empty($data)) {
+            return $schema;
+        }
         foreach ($data as $key => $vo) {
             if (!$vo['property'] || !$vo['type']) {
                 throw new \RuntimeException('缺少属性或类型');
             }
             $example = $vo['example'] ?? Undefined::UNDEFINED;
             $description = $vo['description'] ?? Undefined::UNDEFINED;
-            $properties = $vo['properties'] ?? null;
+            $properties = $vo['properties'] ?? [];
 
             if ($vo['type'] === 'array') {
                 $schema[] = new OA\Property(
@@ -93,7 +116,7 @@ final class ResponseSchema
                     type: $vo['type'],
                     example: $example,
                     description: $description,
-                    items: new OA\Items(type: 'object'),
+                    items: new OA\Items(type: 'object', properties: self::buildProperty($properties, [])),
                 );
             } else if ($properties && is_array($properties) && $properties !== []) {
                 $schema[] = new OA\Property(
